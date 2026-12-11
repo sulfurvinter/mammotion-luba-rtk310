@@ -1,0 +1,30 @@
+# 2026-12-11 16:15 — created by Claude: defaults for the Mammotion RTK310 board (ESP32-S3, 8 MB flash).
+CONFIG_IDF_TARGET="esp32s3"
+
+# Flash / partitions (stock bootloader header: 8 MB @ 80 MHz, DIO)
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# OTA with rollback: a new image must call esp_ota_mark_app_valid_cancel_rollback()
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# IMPORTANT: UART0 (GPIO43/44) is wired to the solar-board MCU on this board.
+# Keep the log console OFF UART0 and on the native USB Serial/JTAG (/dev/ttyACM0).
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# FreeRTOS 1 kHz tick so vTaskDelay(ms) granularity is 1 ms
+CONFIG_FREERTOS_HZ=1000
+
+# HTTP server: room for all URI handlers + long headers from browsers
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512
+
+# Dual core: WiFi/lwIP on core 0, GNSS parser pinned to core 1 (see gnss.c)
+CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_0=y
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
+
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144

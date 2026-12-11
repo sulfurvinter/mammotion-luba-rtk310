@@ -1,0 +1,23 @@
+# 2026-12-11 17:07 — created by claude for repo "mammotion luba rtk310".
+# Excludes raw firmware dumps (contain real WiFi/IoT credentials), the other
+# unit's photos, and third-party vendor PDFs (copyright). See README.
+
+# --- Raw flash dumps (SECRETS: WiFi + Aliyun IoT creds, BLE keys) ---
+rtk310-mn320_rtk_v04/
+*.bin
+
+# --- Photos of a different unit (RTK300 / HM441), not part of this project ---
+rtk300-hm441_rtk/
+
+# --- Third-party vendor documents (not ours to redistribute) ---
+*.pdf
+
+# --- ESP-IDF build artifacts / downloadable deps (rover) ---
+rtk_rover/build/
+rtk_rover/managed_components/
+rtk_rover/sdkconfig.old
+
+# --- editor / OS cruft ---
+*~
+*.swp
+.DS_Store

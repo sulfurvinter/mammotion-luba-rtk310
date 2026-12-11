@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<!-- 2026-12-11 16:15 — created by Claude: single-page UI for the Mammotion RTK310 custom firmware:
+     fix status, sky plot, C/N0 bars, satellite table, RTCM stats, mode config, UM960 console,
+     LED identify, WiFi setup and OTA upload. Polls /api/status every second. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mammotion RTK · UM960</title>
+<style>
+:root{--bg:#0f1216;--card:#171b21;--line:#262c35;--txt:#d9dee5;--dim:#8a94a3;--acc:#4ea1ff;
+--ok:#3fb950;--warn:#d29922;--bad:#f85149;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
+header h1{font-size:16px;margin:0;font-weight:600}
+.badge{padding:3px 10px;border-radius:999px;font-weight:600;font-size:13px;background:var(--line)}
+.b-ok{background:#1f3d27;color:#7ee2a0}.b-warn{background:#3d331a;color:#f0c75e}.b-bad{background:#432123;color:#ff9b95}.b-info{background:#1b2f48;color:#9cc8ff}
+.sp{flex:1}.dim{color:var(--dim)}.mono{font-family:var(--mono)}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;padding:14px 18px;max-width:1500px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:0 0 10px;font-weight:600}
+.wide{grid-column:1/-1}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 14px}.kv div:nth-child(odd){color:var(--dim)}
+.big{font-size:22px;font-weight:600;margin-bottom:8px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:4px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--dim);font-weight:500;cursor:pointer;user-select:none}th:first-child,td:first-child{text-align:left}
+tr.unused td{color:var(--dim)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+canvas{width:100%;display:block}
+input,select,button,textarea{font:inherit;color:var(--txt);background:#0f1318;border:1px solid var(--line);border-radius:6px;padding:6px 9px}
+button{background:#22303f;border-color:#2f4256;cursor:pointer}button:hover{background:#2a3c50}
+button.danger{background:#3a1d20;border-color:#5a2a2e}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.row label{color:var(--dim);min-width:110px}
+#log{height:220px;overflow:auto;background:#0b0e12;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:12px/1.4 var(--mono);white-space:pre-wrap;word-break:break-all}
+.tx{color:#9cc8ff}.sys-legend span{margin-right:12px;font-size:12px;color:var(--dim)}
+progress{width:100%;height:10px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Mammotion RTK · UM960</h1>
+  <span id="fixBadge" class="badge">—</span>
+  <span id="linkBadge" class="badge">—</span>
+  <span class="sp"></span>
+  <span id="wifiHdr" class="dim"></span>
+</header>
+<main>
+
+<section class="card wide hidden" id="setupCard">
+  <h2>WiFi setup</h2>
+  <p>The device is running its setup access point. Choose your network below. After it connects, open <b class="mono" id="mdnsName"></b> or the new IP address shown in the WiFi card.</p>
+</section>
+
+<section class="card">
+  <h2>Position / lock</h2>
+  <div class="big" id="qualText">—</div>
+  <div class="kv mono" id="fixKv"></div>
+</section>
+
+<section class="card">
+  <h2>Sky plot</h2>
+  <canvas id="sky" height="320"></canvas>
+  <div class="sys-legend" id="legend"></div>
+</section>
+
+<section class="card">
+  <h2>Signal strength (C/N0 dB-Hz, first signal)</h2>
+  <canvas id="snr" height="320"></canvas>
+</section>
+
+<section class="card wide">
+  <h2>Satellites <span class="dim" id="satCount"></span></h2>
+  <div style="overflow:auto"><table id="satTbl"><thead><tr>
+    <th data-k="0">System</th><th data-k="1">PRN</th><th data-k="2">Elev°</th><th data-k="3">Azim°</th>
+    <th data-k="4">Used</th><th data-k="6">Best C/N0</th><th>Signals (C/N0)</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section class="card">
+  <h2>Receiver mode</h2>
+  <div class="row"><label>Mode</label>
+    <select id="mMode"><option value="0">Rover (no corrections yet)</option>
+      <option value="1">Base – self-survey</option><option value="2">Base – fixed coordinates</option></select></div>
+  <div id="mSurvey">
+    <div class="row"><label>Survey time (s)</label><input id="mTime" type="number" min="1" max="3600" style="width:110px"></div>
+    <div class="row"><label>Reuse dist (m)</label><input id="mDist" type="number" min="0" max="10" step="0.1" style="width:110px"><span class="dim">0 = always re-survey</span></div>
+  </div>
+  <div id="mFixed">
+    <div class="row"><label>Latitude °</label><input id="mLat" type="number" step="any" style="width:190px"></div>
+    <div class="row"><label>Longitude °</label><input id="mLon" type="number" step="any" style="width:190px"></div>
+    <div class="row"><label>Height (m)</label><input id="mHgt" type="number" step="any" style="width:190px"></div>
+    <div class="row"><button id="useCur">Use current position</button></div>
+    <div class="dim" style="font-size:12px">"Use current" fills ellipsoidal height (MSL alt + geoid sep). The manual does not state whether MODE BASE expects ellipsoidal or MSL height (unverified).</div>
+  </div>
+  <div class="row"><button id="mApply">Apply</button><button id="mSave" title="saveconfig: store receiver config in UM960 flash">Save in UM960</button><span id="mMsg" class="dim"></span></div>
+  <h2 style="margin-top:14px">RTCM output (base mode)</h2>
+  <div class="kv mono" id="rtcmKv"></div>
+</section>
+
+<section class="card">
+  <h2>UM960 console</h2>
+  <div id="log"></div>
+  <div class="row"><input id="cmd" placeholder="e.g. versiona, mode, config, gpgst 1" style="flex:1" autocomplete="off">
+    <button id="send">Send</button></div>
+  <div class="dim" style="font-size:12px">Unicore N4 command set. NMEA lines are not echoed here.</div>
+</section>
+
+<section class="card">
+  <h2>WiFi</h2>
+  <div class="kv mono" id="wifiKv"></div>
+  <div class="row" style="margin-top:10px"><button id="scan">Scan networks</button><span id="scanMsg" class="dim"></span></div>
+  <div id="nets"></div>
+  <div class="row"><label>SSID</label><input id="ssid" style="flex:1" maxlength="32"></div>
+  <div class="row"><label>Password</label><input id="pass" type="password" style="flex:1" maxlength="64"></div>
+  <div class="row"><button id="wSave">Connect</button><button id="wForget" class="danger">Forget WiFi</button><span id="wMsg" class="dim"></span></div>
+</section>
+
+<section class="card">
+  <h2>System / firmware update</h2>
+  <div class="kv mono" id="sysKv"></div>
+  <div class="row" style="margin-top:10px"><input type="file" id="fwFile" accept=".bin"><button id="fwUp">Upload &amp; flash</button></div>
+  <progress id="fwProg" value="0" max="100" class="hidden"></progress>
+  <div id="fwMsg" class="dim"></div>
+  <h2 style="margin-top:14px">Status LED identify</h2>
+  <div class="row"><button data-led="11">Blink GPIO11</button><button data-led="12">Blink GPIO12</button><button data-led="13">Blink GPIO13</button></div>
+  <div class="dim" style="font-size:12px">At boot: GPIO11 blinks once, GPIO12 twice, GPIO13 three times.</div>
+  <div class="row" style="margin-top:10px"><button id="reboot" class="danger">Reboot</button></div>
+</section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const SYS_COL={GPS:'#4ea1ff',GLONASS:'#f85149',Galileo:'#d29922',BeiDou:'#3fb950',QZSS:'#bc8cff',NavIC:'#39c5cf'};
+// NMEA signal IDs, Unicore N4 manual R1.16 Table 7-200
+const SIG={GPS:{1:'L1C/A',2:'L1P',3:'L1M',4:'L2P',5:'L2C-M',6:'L2C-L',7:'L5-I',8:'L5-Q'},
+ GLONASS:{1:'G1C/A',2:'G1P',3:'G2C/A',4:'G2P'},
+ Galileo:{1:'E5a',2:'E5b',3:'E5ab',4:'E6-A',5:'E6-BC',6:'E1-A',7:'E1-BC'},
+ BeiDou:{1:'B1I',2:'B1Q',3:'B1C',4:'B1A',5:'B2a',6:'B2b',7:'B2ab',8:'B3I',9:'B3Q',A:'B3A',B:'B2I',C:'B2Q'},
+ QZSS:{1:'L1C/A',2:'L1C(D)',3:'L1C(P)',4:'LIS',5:'L2C-M',6:'L2C-L',7:'L5-I',8:'L5-Q',9:'L6D',A:'L6E'},
+ NavIC:{1:'L5-SPS',2:'S-SPS',3:'L5-RS',4:'S-RS',5:'L1-SPS'}};
+let last=null, sortK=0, sortDir=1, logSeq=0, cfgLoaded=false;
+
+async function api(path,opt){const r=await fetch(path,opt);if(!r.ok)throw new Error(await r.text()||r.status);return r.headers.get('content-type')?.includes('json')?r.json():r.text();}
+const post=(p,b,json=true)=>api(p,{method:'POST',headers:json?{'Content-Type':'application/json'}:{},body:json?JSON.stringify(b):b});
+const f=(v,d)=>v===null||v===undefined||isNaN(v)?'—':Number(v).toFixed(d);
+const kv=(el,rows)=>{el.innerHTML=rows.map(([k,v])=>`<div>${k}</div><div>${v}</div>`).join('');};
+
+function qualClass(q){return q<0?'b-bad':q==0?'b-bad':(q==4||q==7)?'b-ok':q==5?'b-info':'b-warn';}
+
+function render(s){
+  last=s; const g=s.gnss, fx=g.fix, w=s.wifi;
+  // header
+  const fb=$('fixBadge'); fb.textContent=fx.qual_text; fb.className='badge '+qualClass(fx.qual);
+  const lb=$('linkBadge'); lb.textContent=g.link.up?`UM960 @ ${g.link.baud}`:'UM960 not responding'; lb.className='badge '+(g.link.up?'b-ok':'b-bad');
+  $('wifiHdr').textContent=w.connected?`${w.sta_ssid} · ${w.ip} · ${w.rssi} dBm`:(w.ap_active?`Setup AP: ${w.ap_ssid}`:'WiFi connecting…');
+  $('setupCard').classList.toggle('hidden',!(w.ap_active&&!w.connected)); $('mdnsName').textContent=`http://${w.hostname}.local`;
+  // fix
+  $('qualText').textContent=`${fx.qual_text}${fx.dim?` · ${['','no fix','2D','3D'][fx.dim]||''}`:''}`;
+  const inView=g.sats.length, usedN=g.sats.filter(x=>x[4]).length;
+  kv($('fixKv'),[
+    ['Latitude',f(fx.lat,9)+'°'],['Longitude',f(fx.lon,9)+'°'],['Altitude (MSL)',f(fx.alt,3)+' m'],['Geoid sep.',f(fx.sep,3)+' m'],
+    ['σ lat / lon / alt',fx.sig_lat!==undefined?`${f(fx.sig_lat,3)} / ${f(fx.sig_lon,3)} / ${f(fx.sig_alt,3)} m`:'—'],
+    ['Sats used (GGA)',`${fx.used}  <span class="dim">(${usedN} marked / ${inView} in view)</span>`],
+    ['HDOP / PDOP / VDOP',`${f(fx.hdop,1)} / ${f(fx.pdop,1)} / ${f(fx.vdop,1)}`],
+    ['Diff. age / station',fx.age>=0?`${f(fx.age,1)} s / ${fx.stn}`:'—'],
+    ['UTC',fx.utc?`${fx.date?fx.date.replace(/(..)(..)(..)/,'20$3-$2-$1 '):''}${fx.utc.replace(/(..)(..)(.*)/,'$1:$2:$3')}`:'—'],
+    ['Speed / course',`${f(fx.speed_kn*0.514444,2)} m/s / ${f(fx.course,1)}°`],
+    ['PPS',g.pps.age_ms>=0&&g.pps.age_ms<2000?`<span style="color:var(--ok)">ok</span> (${g.pps.count})`:`none (${g.pps.count})`],
+  ]);
+  // rtcm
+  kv($('rtcmKv'),[['Frames / bytes',`${g.rtcm.frames} / ${g.rtcm.bytes}`],['CRC errors',g.rtcm.crc_err],
+    ['Last frame',g.rtcm.age_ms<0?'never':(g.rtcm.age_ms/1000).toFixed(1)+' s ago'],
+    ['Types',g.rtcm.types.length?g.rtcm.types.sort((a,b)=>a[0]-b[0]).map(t=>`${t[0]}×${t[1]}`).join(' '):'—']]);
+  // wifi + sys
+  kv($('wifiKv'),[['Mode',w.ap_active?(w.connected?'STA + setup AP':'Setup AP'):'Station'],['Network',w.sta_ssid||'—'],
+    ['Connected',w.connected?'yes':'no'],['IP',w.ip||'—'],['RSSI',w.rssi!==undefined?w.rssi+' dBm (ch '+w.channel+')':'—'],
+    ['Setup AP',w.ap_ssid],['mDNS',w.hostname+'.local']]);
+  const up=s.sys.uptime; kv($('sysKv'),[['Firmware',s.sys.fw+' ('+s.sys.part+')'],['Built',s.sys.built],['ESP-IDF',s.sys.idf],
+    ['Uptime',`${Math.floor(up/86400)}d ${new Date(up*1000).toISOString().substr(11,8)}`],['Free heap',`${s.sys.heap} (min ${s.sys.heap_min})`],
+    ['UM960',g.link.version?g.link.version.split(';').slice(1).join(';').slice(0,80)||g.link.version.slice(0,80):'—'],
+    ['UART bytes / lines / bad',`${g.link.bytes} / ${g.link.lines} / ${g.link.bad_cs}`]]);
+  if(!cfgLoaded){const c=g.cfg;$('mMode').value=c.mode;$('mTime').value=c.survey_s;$('mDist').value=c.survey_dist_m;
+    $('mLat').value=c.lat||'';$('mLon').value=c.lon||'';$('mHgt').value=c.hgt||'';cfgLoaded=true;modeVis();}
+  drawSats(g.sats);
+}
+
+const bestSnr=x=>Math.max(0,...x[5].map(s=>s[1]));
+function drawSats(sats){
+  // table
+  const rows=sats.map(x=>[...x,bestSnr(x)]);
+  rows.sort((a,b)=>(a[sortK]>b[sortK]?1:a[sortK]<b[sortK]?-1:(a[1]-b[1]))*sortDir);
+  $('satCount').textContent=`(${sats.length} in view, ${sats.filter(x=>x[4]).length} used)`;
+  $('satTbl').tBodies[0].innerHTML=rows.map(x=>`<tr class="${x[4]?'':'unused'}"><td><span class="dot" style="background:${SYS_COL[x[0]]}"></span>${x[0]}</td>
+    <td>${x[1]}</td><td>${x[2]<-90?'—':x[2]}</td><td>${x[3]<0?'—':x[3]}</td><td>${x[4]?'✔':''}</td><td>${x[6]||'—'}</td>
+    <td class="mono" style="text-align:left">${x[5].map(s=>`${(SIG[x[0]]||{})[s[0]]||'sig '+s[0]}:${s[1]||'–'}`).join('  ')}</td></tr>`).join('');
+  $('legend').innerHTML=Object.entries(SYS_COL).map(([k,c])=>`<span><span class="dot" style="background:${c}"></span>${k} ${sats.filter(x=>x[0]==k).length}</span>`).join('');
+  sky(sats); snr(sats);
+}
+function fit(cv){const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight||+cv.getAttribute('height');cv.width=w*r;cv.height=h*r;const c=cv.getContext('2d');c.scale(r,r);return [c,w,h];}
+function sky(sats){
+  const [c,w,h]=fit($('sky')),cx=w/2,cy=h/2,R=Math.min(w,h)/2-18;
+  c.strokeStyle='#2a313b';c.fillStyle='#8a94a3';c.font='11px system-ui';c.textAlign='center';c.textBaseline='middle';
+  [0,30,60].forEach(e=>{c.beginPath();c.arc(cx,cy,R*(90-e)/90,0,7);c.stroke();});
+  for(let a=0;a<360;a+=45){const t=(a-90)*Math.PI/180;c.beginPath();c.moveTo(cx,cy);c.lineTo(cx+R*Math.cos(t),cy+R*Math.sin(t));c.stroke();}
+  [['N',0],['E',90],['S',180],['W',270]].forEach(([l,a])=>{const t=(a-90)*Math.PI/180;c.fillText(l,cx+(R+10)*Math.cos(t),cy+(R+10)*Math.sin(t));});
+  sats.forEach(x=>{if(x[2]<0||x[3]<0)return;const r=R*(90-x[2])/90,t=(x[3]-90)*Math.PI/180,px=cx+r*Math.cos(t),py=cy+r*Math.sin(t);
+    c.beginPath();c.arc(px,py,8,0,7);c.fillStyle=SYS_COL[x[0]];c.globalAlpha=x[4]?1:.35;c.fill();c.globalAlpha=1;
+    if(x[4]){c.strokeStyle='#fff';c.stroke();}c.fillStyle='#0f1216';c.font='bold 9px system-ui';c.fillText(x[1],px,py);});
+}
+function snr(sats){
+  const [c,w,h]=fit($('snr')),s=[...sats].sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:a[1]-b[1]),n=s.length||1,bw=(w-28)/n,top=8,bot=h-18,sc=(bot-top)/55;
+  c.strokeStyle='#262c35';c.fillStyle='#8a94a3';c.font='10px system-ui';c.textAlign='right';
+  [0,10,20,30,40,50].forEach(v=>{const y=bot-v*sc;c.beginPath();c.moveTo(26,y);c.lineTo(w,y);c.stroke();c.fillText(v,22,y+3);});
+  c.textAlign='center';
+  s.forEach((x,i)=>{const v=x[5][0]?x[5][0][1]:0,X=28+i*bw;c.fillStyle=SYS_COL[x[0]];c.globalAlpha=x[4]?1:.35;
+    c.fillRect(X+1,bot-v*sc,Math.max(1,bw-2),v*sc);c.globalAlpha=1;if(bw>13){c.fillStyle='#8a94a3';c.fillText(x[1],X+bw/2,h-6);}});
+}
+
+async function poll(){try{render(await api('/api/status'));}catch(e){$('linkBadge').textContent='device offline';$('linkBadge').className='badge b-bad';}
+  setTimeout(poll,1000);}
+async function pollLog(){try{const r=await api('/api/log?since='+logSeq);const el=$('log'),stick=el.scrollTop+el.clientHeight>=el.scrollHeight-4;
+  r.lines.forEach(l=>{const d=document.createElement('div');d.textContent=l;if(l.startsWith('>'))d.className='tx';el.appendChild(d);});
+  while(el.children.length>400)el.firstChild.remove();logSeq=r.seq;if(stick)el.scrollTop=el.scrollHeight;}catch(e){}setTimeout(pollLog,1000);}
+
+document.querySelectorAll('#satTbl th[data-k]').forEach(th=>th.onclick=()=>{const k=+th.dataset.k;sortDir=sortK==k?-sortDir:(k==6||k==2?-1:1);sortK=k;if(last)drawSats(last.gnss.sats);});
+function modeVis(){const m=$('mMode').value;$('mSurvey').style.display=m==1?'':'none';$('mFixed').style.display=m==2?'':'none';}
+$('mMode').onchange=modeVis;
+$('useCur').onclick=()=>{const fx=last?.gnss.fix;if(!fx||fx.lat===null)return;$('mLat').value=fx.lat.toFixed(9);$('mLon').value=fx.lon.toFixed(9);$('mHgt').value=(fx.alt+(fx.sep||0)).toFixed(3);};
+$('mApply').onclick=async()=>{const b={mode:+$('mMode').value,survey_s:+$('mTime').value,survey_dist_m:+$('mDist').value,lat:+$('mLat').value,lon:+$('mLon').value,hgt:+$('mHgt').value};
+  try{await post('/api/mode',b);$('mMsg').textContent='applied';}catch(e){$('mMsg').textContent='error: '+e.message;}};
+$('mSave').onclick=()=>post('/api/cmd','saveconfig',false);
+const sendCmd=async()=>{const v=$('cmd').value.trim();if(!v)return;try{await post('/api/cmd',v,false);$('cmd').value='';}catch(e){alert(e.message);}};
+$('send').onclick=sendCmd;$('cmd').onkeydown=e=>{if(e.key=='Enter')sendCmd();};
+$('scan').onclick=async()=>{$('scanMsg').textContent='scanning…';try{const r=await api('/api/scan');$('scanMsg').textContent=r.error||'';
+  $('nets').innerHTML=r.networks.map(n=>`<div class="row"><button class="net" data-s="${encodeURIComponent(n.ssid)}">${n.ssid.replace(/</g,'&lt;')}</button><span class="dim">${n.rssi} dBm${n.open?' · open':''}</span></div>`).join('');
+  document.querySelectorAll('.net').forEach(b=>b.onclick=()=>{$('ssid').value=decodeURIComponent(b.dataset.s);$('pass').focus();});}catch(e){$('scanMsg').textContent=e.message;}};
+$('wSave').onclick=async()=>{try{await post('/api/wifi',{ssid:$('ssid').value,pass:$('pass').value});$('wMsg').textContent='saved, connecting… watch the WiFi card for the new IP';}catch(e){$('wMsg').textContent=e.message;}};
+$('wForget').onclick=()=>{if(confirm('Erase stored WiFi and reboot into setup AP?'))post('/api/forget',{});};
+$('reboot').onclick=()=>{if(confirm('Reboot device?'))post('/api/reboot',{});};
+document.querySelectorAll('[data-led]').forEach(b=>b.onclick=()=>post('/api/led?gpio='+b.dataset.led,{}));
+$('fwUp').onclick=()=>{const file=$('fwFile').files[0];if(!file)return;const x=new XMLHttpRequest(),p=$('fwProg');p.classList.remove('hidden');
+  x.upload.onprogress=e=>{p.value=e.loaded/e.total*100;$('fwMsg').textContent=`uploading ${Math.round(p.value)} %`;};
+  x.onload=()=>{$('fwMsg').textContent=x.status==200?'flashed OK — rebooting, page reloads in 15 s':'failed: '+x.responseText;if(x.status==200)setTimeout(()=>location.reload(),15000);};
+  x.onerror=()=>{$('fwMsg').textContent='upload error';};x.open('POST','/api/ota');x.send(file);};
+addEventListener('resize',()=>last&&drawSats(last.gnss.sats));
+poll();pollLog();
+</script>
+</body>
+</html>

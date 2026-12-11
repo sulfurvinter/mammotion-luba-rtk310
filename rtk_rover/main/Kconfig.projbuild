@@ -1,0 +1,47 @@
+# 2026-12-11 16:15 — created by Claude; 2026-12-11 later: LED colours confirmed on hardware (Claude).
+# board pin map. Defaults come from disassembly of the
+# stock Mammotion RTK310 firmware 1.11.6.919 (see mammotion/project.md + README.md).
+menu "Mammotion RTK board"
+
+    config GNSS_UART_NUM
+        int "UART port for the UM960"
+        default 2
+    config GNSS_TX_GPIO
+        int "ESP TX -> UM960 RX"
+        default 2
+    config GNSS_RX_GPIO
+        int "ESP RX <- UM960 TX"
+        default 1
+    config GNSS_EN_GPIO
+        int "GPIO driven HIGH before GNSS init (stock fw: GPIO8, purpose unconfirmed; -1 = unused)"
+        default 8
+    config GNSS_RESET_GPIO
+        int "UM960 reset, active low (stock fw pulses GPIO9 low; -1 = unused)"
+        default 9
+    config GNSS_PPS_GPIO
+        int "UM960 PPS input (stock fw: GPIO10, rising-edge ISR; -1 = unused)"
+        default 10
+    config GNSS_RESET_ON_BOOT
+        bool "Pulse the UM960 reset line at boot"
+        default y
+
+    config LED_RED_GPIO
+        int "LED GPIO for RED (confirmed: GPIO11)"
+        default 11
+    config LED_GREEN_GPIO
+        int "LED GPIO for GREEN (confirmed: GPIO12)"
+        default 12
+    config LED_BLUE_GPIO
+        int "LED GPIO for BLUE (confirmed: GPIO13)"
+        default 13
+    config LED_ACTIVE_HIGH
+        bool "LED is on when GPIO is high"
+        default y
+
+    config WIFI_AP_PASSWORD
+        string "Setup access-point password (empty = open; min 8 chars otherwise)"
+        default ""
+    config MDNS_HOSTNAME
+        string "mDNS hostname"
+        default "mammotion-rtk"
+endmenu

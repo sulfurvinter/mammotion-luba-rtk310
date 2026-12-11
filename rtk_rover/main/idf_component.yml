@@ -1,0 +1,4 @@
+# 2026-12-11 16:15 — created by Claude: managed components (mDNS → http://mammotion-rtk.local)
+dependencies:
+  idf: ">=5.3"
+  espressif/mdns: "^1.4"
